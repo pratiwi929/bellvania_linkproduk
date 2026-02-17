@@ -1,0 +1,442 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Milkshake Ultimate Pro</title>
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Font Awesome -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <!-- SortableJS -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/Sortable/1.15.0/Sortable.min.js"></script>
+
+    <!-- FIREBASE SDK -->
+    <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-firestore-compat.js"></script>
+
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;600;800&family=Playfair+Display:wght@400;700&family=Roboto+Mono:wght@400&family=Dancing+Script:wght@700&display=swap');
+        
+        .font-poppins { font-family: 'Poppins', sans-serif; }
+        .font-playfair { font-family: 'Playfair Display', serif; }
+        .font-mono { font-family: 'Roboto Mono', monospace; }
+        .font-cursive { font-family: 'Dancing Script', cursive; }
+
+        body { overflow-x: hidden; touch-action: manipulation; } /* touch-action fix click delay */
+        .no-scrollbar::-webkit-scrollbar { display: none; }
+        .glass-panel {
+            background: rgba(255, 255, 255, 0.85);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1px solid rgba(255,255,255,0.4);
+        }
+        .drag-handle { cursor: grab; touch-action: none; }
+        
+        /* Animasi */
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+        .animate-fade { animation: fadeIn 0.4s ease-out forwards; }
+    </style>
+</head>
+<body class="bg-gray-100 min-h-screen text-gray-800 transition-colors duration-300">
+
+    <!-- LOADING -->
+    <div id="loader" class="fixed inset-0 bg-white z-[9999] flex flex-col items-center justify-center">
+        <div class="animate-spin rounded-full h-12 w-12 border-b-2 border-gray-900 mb-4"></div>
+        <p class="text-sm text-gray-500 animate-pulse">Memuat...</p>
+        <div id="error-message" class="hidden mt-4 p-4 bg-red-100 text-red-700 text-xs rounded-lg max-w-xs text-center border border-red-300">
+            <strong>DATABASE BELUM AKTIF</strong><br>
+            Buka Firebase Console -> Build -> Firestore Database -> Create Database (Test Mode).
+        </div>
+    </div>
+
+    <!-- APP CONTAINER -->
+    <div id="app-container" class="max-w-md mx-auto min-h-screen relative shadow-2xl flex flex-col hidden bg-white">
+        <!-- Background -->
+        <div id="bg-layer" class="absolute inset-0 bg-cover bg-center z-0 transition-all duration-700" style="background-image: url('https://images.unsplash.com/photo-1579546929518-9e396f3cc809?w=600');">
+            <div class="absolute inset-0 bg-black/10 transition-colors" id="bg-overlay"></div>
+        </div>
+
+        <!-- Content -->
+        <div class="relative z-10 flex-1 overflow-y-auto no-scrollbar pt-12 px-5 pb-20">
+            <!-- Profil -->
+            <div class="text-center animate-fade">
+                <div class="relative w-32 h-32 mx-auto mb-4 group">
+                    <img id="view-profile-img" src="https://via.placeholder.com/150" class="w-full h-full object-cover rounded-full border-4 border-white shadow-xl">
+                </div>
+                <h1 id="view-name" class="text-2xl font-bold tracking-tight mb-1 drop-shadow-sm">...</h1>
+                <p id="view-bio" class="text-sm opacity-90 max-w-[280px] mx-auto leading-relaxed mb-4 font-medium">...</p>
+                <div id="view-socials" class="flex justify-center gap-3 mb-6 flex-wrap"></div>
+            </div>
+
+            <!-- Search -->
+            <div class="relative mb-6 animate-fade" style="animation-delay: 0.1s;">
+                <input type="text" id="search-bar" placeholder="Cari..." class="glass-panel w-full py-3.5 pl-11 pr-4 rounded-full shadow-sm text-sm focus:outline-none focus:ring-2 focus:ring-black/20 text-gray-800">
+                <i class="fas fa-search absolute left-4 top-1/2 transform -translate-y-1/2 text-gray-500"></i>
+            </div>
+
+            <!-- Tabs Kategori -->
+            <div id="category-tabs" class="flex gap-2 overflow-x-auto no-scrollbar mb-4 pb-2 animate-fade" style="animation-delay: 0.15s;"></div>
+
+            <!-- List Produk -->
+            <div id="view-products" class="space-y-3 pb-10 min-h-[200px]"></div>
+            
+            <div class="text-center mt-8 opacity-50 text-[10px] uppercase tracking-widest font-bold text-white drop-shadow-md">Powered by Milkshake Clone</div>
+        </div>
+    </div>
+
+    <!-- MODAL: LOGIN -->
+    <div id="modal-login" class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm hidden animate-fade">
+        <div class="bg-white w-10/12 max-w-sm rounded-3xl p-6 shadow-2xl">
+            <h2 class="text-lg font-bold text-center mb-4">Akses Admin</h2>
+            <div class="relative mb-2">
+                <input type="password" id="login-pass" placeholder="Password" class="w-full p-3 bg-gray-50 rounded-xl border text-center tracking-widest focus:border-black outline-none">
+                <i class="fas fa-eye absolute right-3 top-3.5 text-gray-400 cursor-pointer" onclick="toggleVisibility('login-pass', this)"></i>
+            </div>
+            <p id="login-error" class="text-red-500 text-xs text-center mb-3 hidden font-bold">Kata sandi salah</p>
+            <button onclick="doLogin()" class="w-full bg-black text-white py-3 rounded-xl font-bold mb-3">Masuk</button>
+            <div class="flex justify-between text-xs px-2">
+                <button onclick="closeModal('modal-login')" class="text-gray-400">Batal</button>
+                <button onclick="openForgotPass()" class="text-blue-600 font-bold">Lupa Password?</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODAL: EDIT KATEGORI (BARU - LEBIH MUDAH DITEKAN) -->
+    <div id="modal-edit-cat" class="fixed inset-0 z-[70] flex items-center justify-center bg-black/60 backdrop-blur-sm hidden animate-fade">
+        <div class="bg-white w-10/12 max-w-sm rounded-3xl p-6 shadow-2xl">
+            <h3 class="font-bold text-lg mb-4 text-center">Edit Kategori</h3>
+            <input type="hidden" id="edit-cat-index">
+            <input type="text" id="edit-cat-input" class="w-full p-3 border rounded-xl text-sm mb-4 bg-gray-50 focus:bg-white focus:border-black transition-colors" placeholder="Nama Kategori Baru">
+            <div class="flex gap-2">
+                <button onclick="saveEditedCategory()" class="flex-1 bg-black text-white py-3 rounded-xl font-bold text-sm">Simpan</button>
+                <button onclick="closeModal('modal-edit-cat')" class="flex-1 bg-gray-100 text-gray-500 py-3 rounded-xl font-bold text-sm">Batal</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ADMIN DASHBOARD -->
+    <div id="admin-panel" class="fixed inset-0 z-50 bg-gray-50 overflow-y-auto hidden">
+        <div class="max-w-md mx-auto min-h-screen bg-white shadow-2xl pb-24">
+            <div class="sticky top-0 z-20 bg-white/95 backdrop-blur px-5 py-4 border-b flex justify-between items-center shadow-sm">
+                <h2 class="font-bold text-lg"><i class="fas fa-cog mr-2"></i>Pengaturan</h2>
+                <button onclick="logoutAdmin()" class="text-red-500 text-xs font-bold bg-red-50 px-3 py-1.5 rounded-lg border border-red-100">Keluar</button>
+            </div>
+
+            <div class="p-5 space-y-8">
+                <!-- 1. Tampilan -->
+                <section>
+                    <h3 class="text-xs font-bold text-gray-400 uppercase tracking-wider mb-3">Tampilan</h3>
+                    <div class="flex gap-3 mb-4">
+                        <label class="flex-1 bg-gray-50 hover:bg-gray-100 rounded-xl p-4 flex flex-col items-center justify-center cursor-pointer border border-dashed border-gray-300">
+                            <i class="fas fa-user-circle text-2xl text-gray-400 mb-2"></i><span class="text-[10px] font-bold text-gray-500">Profil</span>
+                            <input type="file" accept="image/*" class="hidden" onchange="compressImage(this, 'profile')">
+                        </label>
+                        <label class="flex-1 bg-gray-50 hover:bg-gray-100 rounded-xl p-4 flex flex-col items-center justify-center cursor-pointer border border-dashed border-gray-300">
+                            <i class="fas fa-image text-2xl text-gray-400 mb-2"></i><span class="text-[10px] font-bold text-gray-500">Background</span>
+                            <input type="file" accept="image/*" class="hidden" onchange="compressImage(this, 'bg')">
+                        </label>
+                    </div>
+                    <div class="space-y-3">
+                        <input type="text" id="edit-name" placeholder="Nama" class="w-full p-3 rounded-xl border bg-white text-sm">
+                        <textarea id="edit-bio" rows="2" placeholder="Bio" class="w-full p-3 rounded-xl border bg-white text-sm"></textarea>
+                        <div class="grid grid-cols-2 gap-3">
+                            <div><label class="text-[10px] text-gray-500 mb-1 block">Warna</label><input type="color" id="edit-text-color" class="w-full h-10 rounded-lg cursor-pointer border p-1 bg-white"></div>
+                            <div><label class="text-[10px] text-gray-500 mb-1 block">Font</label><select id="edit-font" class="w-full h-10 rounded-lg border bg-white text-xs px-2"><option value="font-poppins">Modern</option><option value="font-playfair">Elegan</option><option value="font-mono">Coding</option><option value="font-cursive">Tulis Tangan</option></select></div>
+                        </div>
+                    </div>
+                    <button onclick="pushToCloud()" class="mt-3 w-full bg-gray-900 text-white py-2.5 rounded-xl text-sm font-bold shadow-lg">Simpan Tampilan</button>
+                </section>
+
+                <hr class="border-gray-100">
+
+                <!-- 2. Sosial Media -->
+                <section>
+                    <h3 class="text-xs font-bold text-gray-400 uppercase tracking-wider mb-3">Sosial Media</h3>
+                    <div id="admin-social-list" class="space-y-2 mb-3"></div>
+                    <div class="flex gap-2">
+                        <select id="new-soc-icon" class="w-1/3 p-2 border rounded-lg text-sm bg-white"><option value="instagram">IG</option><option value="tiktok">TikTok</option><option value="whatsapp">WA</option><option value="facebook">FB</option><option value="youtube">YT</option><option value="twitter">X</option><option value="envelope">Email</option><option value="link">Web</option></select>
+                        <input type="text" id="new-soc-url" placeholder="Link..." class="flex-1 p-2 border rounded-lg text-sm">
+                        <button onclick="addSocial()" class="bg-gray-800 text-white px-3 rounded-lg"><i class="fas fa-plus"></i></button>
+                    </div>
+                </section>
+
+                <hr class="border-gray-100">
+
+                <!-- 3. Kategori Produk (DIPERBAIKI) -->
+                <section>
+                    <h3 class="text-xs font-bold text-gray-400 uppercase tracking-wider mb-3">Kategori Produk</h3>
+                    <!-- Area List Kategori -->
+                    <div id="admin-cat-list" class="flex flex-col gap-2 mb-3"></div>
+                    <!-- Input Tambah -->
+                    <div class="flex gap-2">
+                        <input type="text" id="new-cat-name" placeholder="Kategori Baru..." class="flex-1 p-2 text-sm border rounded-lg">
+                        <button onclick="addCategory()" class="bg-gray-800 text-white px-4 rounded-lg text-xs font-bold">Tambah</button>
+                    </div>
+                </section>
+
+                <hr class="border-gray-100">
+
+                <!-- 4. Produk -->
+                <section>
+                    <div class="flex justify-between items-center mb-3">
+                        <h3 class="text-xs font-bold text-gray-400 uppercase tracking-wider">Produk</h3>
+                        <button onclick="openProductModal()" class="bg-pink-500 text-white text-xs px-3 py-2 rounded-lg font-bold shadow-md"><i class="fas fa-plus mr-1"></i> Tambah</button>
+                    </div>
+                    <div id="admin-product-list" class="space-y-2"></div>
+                </section>
+
+                <hr class="border-gray-100">
+
+                <!-- 5. Keamanan -->
+                <section>
+                    <h3 class="text-xs font-bold text-gray-400 uppercase tracking-wider mb-3">Keamanan</h3>
+                    <div class="bg-blue-50 border border-blue-100 rounded-xl p-4 space-y-4">
+                        <input type="password" id="edit-admin-pass" class="w-full p-2 text-xs border rounded bg-white" placeholder="Password Admin">
+                        <div id="admin-security-questions"></div>
+                        <button onclick="saveSecurity()" class="w-full bg-blue-600 text-white py-2.5 rounded-lg text-xs font-bold shadow-blue-200">Update Keamanan</button>
+                    </div>
+                </section>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODAL: PRODUK -->
+    <div id="modal-product" class="fixed inset-0 z-[60] flex items-end sm:items-center justify-center bg-black/60 backdrop-blur-sm hidden animate-fade">
+        <div class="bg-white w-full sm:w-96 rounded-t-3xl sm:rounded-3xl p-6 shadow-2xl">
+            <h3 id="modal-prod-title" class="font-bold text-lg mb-4">Produk</h3>
+            <input type="hidden" id="edit-prod-id">
+            <div class="flex items-center gap-3 mb-4">
+                <div id="prod-img-preview" class="w-14 h-14 bg-gray-100 rounded-xl bg-cover bg-center border border-dashed border-gray-300 flex items-center justify-center text-gray-400"><i class="fas fa-image"></i></div>
+                <label class="cursor-pointer text-xs bg-gray-100 hover:bg-gray-200 px-4 py-2 rounded-lg font-bold">Upload Icon <input type="file" accept="image/*" class="hidden" onchange="compressImage(this, 'product')"></label>
+            </div>
+            <input type="text" id="input-prod-title" placeholder="Nama Produk" class="w-full p-3 border rounded-xl text-sm mb-2 bg-gray-50">
+            <input type="text" id="input-prod-desc" placeholder="Deskripsi" class="w-full p-3 border rounded-xl text-sm mb-2 bg-gray-50">
+            <input type="text" id="input-prod-url" placeholder="URL Link" class="w-full p-3 border rounded-xl text-sm mb-2 bg-gray-50">
+            <select id="input-prod-cat" class="w-full p-3 border rounded-xl text-sm bg-white mb-3"></select>
+            <div class="flex items-center justify-between bg-pink-50 p-3 rounded-xl border border-pink-100 mb-4 cursor-pointer" onclick="document.getElementById('input-prod-pin').click()"><span class="text-xs font-bold text-pink-600">Sematkan</span><input type="checkbox" id="input-prod-pin" class="w-4 h-4 accent-pink-500 cursor-pointer"></div>
+            <div class="flex gap-2"><button onclick="saveProductItem()" class="flex-1 bg-black text-white py-3 rounded-xl font-bold text-sm">Simpan</button><button onclick="closeModal('modal-product')" class="px-5 py-3 text-gray-500 font-bold text-sm border rounded-xl">Batal</button></div>
+        </div>
+    </div>
+
+    <!-- MODAL: LUPA PASSWORD -->
+    <div id="modal-forgot" class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm hidden">
+        <div class="bg-white w-11/12 max-w-sm rounded-3xl p-6 shadow-2xl h-[85vh] overflow-y-auto no-scrollbar flex flex-col">
+            <h2 class="text-lg font-bold text-center mb-1">Pemulihan</h2>
+            <p class="text-xs text-gray-400 text-center mb-6">Jawab pertanyaan keamanan.</p>
+            <div id="recovery-questions" class="space-y-4 mb-6 flex-1"></div>
+            <div id="reset-section" class="hidden bg-green-50 p-4 rounded-xl border border-green-200 mb-4 animate-fade">
+                <div class="text-green-700 font-bold text-xs mb-2">Verifikasi Berhasil!</div>
+                <input type="password" id="new-password-input" placeholder="Password Baru" class="w-full p-3 text-sm border rounded-lg bg-white mb-2">
+                <button onclick="saveNewPassword()" class="w-full bg-green-600 text-white py-2 rounded-lg font-bold text-xs">Simpan</button>
+            </div>
+            <button onclick="closeModal('modal-forgot')" class="w-full text-gray-400 text-xs py-3 border-t">Batalkan</button>
+        </div>
+    </div>
+
+    <script>
+        // === CONFIG FIREBASE ===
+        const firebaseConfig = {
+            apiKey: "AIzaSyC0AlYUWZNBIE4uFK9qRT0APFw9deUCdiI",
+            authDomain: "mylink-9737c.firebaseapp.com",
+            projectId: "mylink-9737c",
+            storageBucket: "mylink-9737c.firebasestorage.app",
+            messagingSenderId: "1055451857146",
+            appId: "1:1055451857146:web:8b02bc844c4f1c68dc4943"
+        };
+
+        const DOCUMENT_ID = 'milkshake-ultimate-v2'; 
+        let db;
+        let appData = {
+            profile: { name: "User", bio: "Welcome", image: "", background: "", textColor: "#333", font: "font-poppins" },
+            socials: [], password: "admin", categories: ["Semua", "Umum"],
+            security: { questions: ["Q1", "Q2", "Q3", "Q4"], answers: ["a", "b", "c", "d"] },
+            products: []
+        };
+        let tempImg = "", activeCategory = "Semua";
+
+        document.addEventListener('DOMContentLoaded', () => {
+            firebase.initializeApp(firebaseConfig);
+            db = firebase.firestore();
+            db.collection('apps').doc(DOCUMENT_ID).onSnapshot((doc) => {
+                document.getElementById('loader').classList.add('hidden');
+                document.getElementById('app-container').classList.remove('hidden');
+                if (doc.exists) { appData = doc.data(); if(!appData.socials) appData.socials=[]; renderAll(); }
+                else pushToCloud();
+            }, e => { if(e.message.includes("permission")) document.getElementById('error-message').classList.remove('hidden'); });
+            
+            document.getElementById('search-bar').addEventListener('input', e => {
+                if(e.target.value.toLowerCase() === 'admin') { openModal('modal-login'); e.target.value = ''; }
+                else renderProducts(e.target.value.toLowerCase());
+            });
+            initSortable();
+        });
+
+        function pushToCloud() {
+            if(!document.getElementById('admin-panel').classList.contains('hidden')){
+                appData.profile.name = document.getElementById('edit-name').value;
+                appData.profile.bio = document.getElementById('edit-bio').value;
+                appData.profile.textColor = document.getElementById('edit-text-color').value;
+                appData.profile.font = document.getElementById('edit-font').value;
+            }
+            db.collection('apps').doc(DOCUMENT_ID).set(appData).catch(console.error);
+        }
+
+        function renderAll() {
+            document.body.className = `bg-gray-100 min-h-screen transition-colors duration-300 ${appData.profile.font}`;
+            document.getElementById('view-name').innerText = appData.profile.name;
+            document.getElementById('view-name').style.color = appData.profile.textColor;
+            document.getElementById('view-bio').innerText = appData.profile.bio;
+            document.getElementById('view-bio').style.color = appData.profile.textColor;
+            if(appData.profile.image) document.getElementById('view-profile-img').src = appData.profile.image;
+            if(appData.profile.background) document.getElementById('bg-layer').style.backgroundImage = `url('${appData.profile.background}')`;
+            
+            // Socials
+            const sc = document.getElementById('view-socials'); sc.innerHTML = '';
+            appData.socials.forEach(s => { sc.innerHTML += `<a href="${s.url}" target="_blank" class="w-10 h-10 bg-white/80 backdrop-blur rounded-full flex items-center justify-center text-gray-700 hover:scale-110 transition shadow-sm"><i class="fab fa-${s.icon} ${s.icon==='envelope'||s.icon==='link'?'fas':''}"></i></a>`; });
+
+            // Cats
+            const cc = document.getElementById('category-tabs'); cc.innerHTML = '';
+            if(!appData.categories.includes("Semua")) appData.categories.unshift("Semua");
+            appData.categories.forEach(cat => {
+                const act = cat === activeCategory;
+                cc.innerHTML += `<button onclick="activeCategory='${cat}'; renderAll();" class="whitespace-nowrap px-5 py-2 rounded-full text-xs font-bold transition-all shadow-sm ${act ? 'bg-black text-white scale-105' : 'bg-white/80 text-gray-600'}">${cat}</button>`;
+            });
+
+            renderProducts();
+        }
+
+        function renderProducts(filter = "") {
+            const c = document.getElementById('view-products'); c.innerHTML = '';
+            let items = appData.products;
+            if(activeCategory !== "Semua") items = items.filter(p => p.category === activeCategory);
+            if(filter) items = appData.products.filter(p => p.title.toLowerCase().includes(filter));
+            items.sort((a, b) => (b.isPinned === true) - (a.isPinned === true));
+
+            items.forEach(p => {
+                const img = p.image ? `<img src="${p.image}" class="w-12 h-12 rounded-lg object-cover">` : `<div class="w-12 h-12 bg-gray-200 rounded-lg flex items-center justify-center"><i class="fas fa-link text-gray-400"></i></div>`;
+                c.innerHTML += `<a href="${p.url}" target="_blank" class="flex items-center gap-4 p-4 rounded-2xl shadow-sm backdrop-blur-md transition-all active:scale-95 ${p.isPinned?'border-2 border-pink-300 bg-pink-50/90':'bg-white/90 border border-white/50'}"><div class="shrink-0">${img}</div><div class="flex-1 min-w-0"><h4 class="font-bold text-gray-800 text-sm truncate">${p.title} ${p.isPinned?'<i class="fas fa-thumbtack text-pink-500 text-xs"></i>':''}</h4><p class="text-xs text-gray-500 truncate">${p.desc}</p></div><i class="fas fa-chevron-right text-gray-300"></i></a>`;
+            });
+        }
+
+        // === ADMIN LOGIC ===
+        function doLogin() {
+            if(document.getElementById('login-pass').value === appData.password) {
+                closeModal('modal-login'); openAdminPanel();
+            } else document.getElementById('login-error').classList.remove('hidden');
+        }
+        function openAdminPanel() {
+            document.getElementById('admin-panel').classList.remove('hidden');
+            document.getElementById('edit-name').value = appData.profile.name;
+            document.getElementById('edit-bio').value = appData.profile.bio;
+            document.getElementById('edit-text-color').value = appData.profile.textColor;
+            document.getElementById('edit-font').value = appData.profile.font;
+            document.getElementById('edit-admin-pass').value = appData.password;
+            renderAdminLists();
+        }
+
+        function renderAdminLists() {
+            // Socials
+            const sl = document.getElementById('admin-social-list'); sl.innerHTML = '';
+            appData.socials.forEach((s, i) => sl.innerHTML += `<div class="flex justify-between items-center bg-white p-2 border rounded-lg mb-2"><span class="text-sm"><i class="fab fa-${s.icon}"></i> ${s.icon}</span><button onclick="appData.socials.splice(${i},1);pushToCloud();renderAdminLists()" class="text-red-500 bg-red-50 p-2 rounded"><i class="fas fa-trash"></i></button></div>`);
+            
+            // Cats (DIPERBAIKI)
+            const cl = document.getElementById('admin-cat-list'); cl.innerHTML = '';
+            appData.categories.forEach((cat, i) => {
+                if(cat === "Semua") return;
+                cl.innerHTML += `
+                    <div class="bg-gray-100 border px-3 py-3 rounded-xl flex items-center justify-between mb-2">
+                        <span class="font-bold text-gray-700 text-sm">${cat}</span>
+                        <div class="flex gap-2">
+                            <button type="button" onclick="openEditCatModal(${i})" class="w-8 h-8 flex items-center justify-center bg-white border border-gray-200 rounded-lg text-blue-500 shadow-sm active:scale-90 transition-transform"><i class="fas fa-pen"></i></button>
+                            <button type="button" onclick="delCat(${i})" class="w-8 h-8 flex items-center justify-center bg-white border border-gray-200 rounded-lg text-red-500 shadow-sm active:scale-90 transition-transform"><i class="fas fa-trash"></i></button>
+                        </div>
+                    </div>`;
+            });
+
+            // Products
+            const pl = document.getElementById('admin-product-list'); pl.innerHTML = '';
+            appData.products.forEach(p => {
+                const img = p.image ? `style="background-image:url('${p.image}')"` : '';
+                pl.innerHTML += `<div data-id="${p.id}" class="bg-white border p-3 rounded-xl flex items-center justify-between mb-2 shadow-sm"><div class="flex items-center gap-3"><i class="fas fa-grip-vertical text-gray-300 drag-handle"></i><div class="w-10 h-10 rounded bg-gray-100 bg-cover bg-center border" ${img}></div><div class="text-sm font-bold truncate w-24">${p.title}</div></div><div class="flex gap-2"><button onclick="editProduct(${p.id})" class="text-blue-500 bg-blue-50 p-2 rounded"><i class="fas fa-pen"></i></button><button onclick="deleteProduct(${p.id})" class="text-red-500 bg-red-50 p-2 rounded"><i class="fas fa-trash"></i></button></div></div>`;
+            });
+        }
+
+        // === EDIT KATEGORI (MODAL BARU) ===
+        function openEditCatModal(index) {
+            document.getElementById('edit-cat-index').value = index;
+            document.getElementById('edit-cat-input').value = appData.categories[index];
+            openModal('modal-edit-cat');
+        }
+
+        function saveEditedCategory() {
+            const index = parseInt(document.getElementById('edit-cat-index').value);
+            const newName = document.getElementById('edit-cat-input').value;
+            const oldName = appData.categories[index];
+
+            if(newName && newName !== oldName) {
+                appData.categories[index] = newName;
+                appData.products.forEach(p => { if(p.category === oldName) p.category = newName; });
+                pushToCloud(); renderAdminLists(); closeModal('modal-edit-cat');
+            }
+        }
+
+        function addCategory() {
+            const n = document.getElementById('new-cat-name').value;
+            if(n && !appData.categories.includes(n)) { appData.categories.push(n); document.getElementById('new-cat-name').value=''; pushToCloud(); renderAdminLists(); }
+        }
+        function delCat(i) { if(confirm("Hapus kategori?")) { appData.categories.splice(i,1); pushToCloud(); renderAdminLists(); } }
+
+        function addSocial() { const i=document.getElementById('new-soc-icon').value, u=document.getElementById('new-soc-url').value; if(u){ appData.socials.push({icon:i,url:u}); pushToCloud(); renderAdminLists(); document.getElementById('new-soc-url').value=''; } }
+
+        // === PRODUK CRUD ===
+        function openProductModal() {
+            document.getElementById('modal-prod-title').innerText="Tambah"; document.getElementById('edit-prod-id').value=""; document.getElementById('input-prod-title').value=""; document.getElementById('input-prod-desc').value=""; document.getElementById('input-prod-url').value=""; document.getElementById('input-prod-pin').checked=false; tempImg=""; document.getElementById('prod-img-preview').style.backgroundImage="none"; document.getElementById('prod-img-preview').innerHTML='<i class="fas fa-image"></i>';
+            const s=document.getElementById('input-prod-cat'); s.innerHTML=''; appData.categories.forEach(c=>s.innerHTML+=`<option value="${c}">${c}</option>`);
+            openModal('modal-product');
+        }
+        function editProduct(id) {
+            openProductModal(); const p=appData.products.find(x=>x.id===id);
+            document.getElementById('modal-prod-title').innerText="Edit"; document.getElementById('edit-prod-id').value=p.id; document.getElementById('input-prod-title').value=p.title; document.getElementById('input-prod-desc').value=p.desc; document.getElementById('input-prod-url').value=p.url; document.getElementById('input-prod-cat').value=p.category||"Semua"; document.getElementById('input-prod-pin').checked=p.isPinned;
+            tempImg=p.image||""; if(tempImg){ document.getElementById('prod-img-preview').style.backgroundImage=`url('${tempImg}')`; document.getElementById('prod-img-preview').innerHTML=''; }
+        }
+        function saveProductItem() {
+            const id=document.getElementById('edit-prod-id').value, title=document.getElementById('input-prod-title').value; if(!title)return;
+            const newItem={id:id?parseInt(id):Date.now(), title, desc:document.getElementById('input-prod-desc').value, url:document.getElementById('input-prod-url').value, category:document.getElementById('input-prod-cat').value, isPinned:document.getElementById('input-prod-pin').checked, image:tempImg};
+            if(id){ const i=appData.products.findIndex(x=>x.id==id); if(i!==-1)appData.products[i]=newItem; } else appData.products.push(newItem);
+            pushToCloud(); renderAdminLists(); closeModal('modal-product');
+        }
+        function deleteProduct(id) { if(confirm("Hapus?")){ appData.products=appData.products.filter(x=>x.id!==id); pushToCloud(); renderAdminLists(); } }
+
+        // === UTILS ===
+        function compressImage(input, type) {
+            const file=input.files[0]; if(!file)return;
+            const reader=new FileReader(); reader.onload=e=>{ const img=new Image(); img.src=e.target.result; img.onload=()=>{ const c=document.createElement('canvas'); const scale=400/img.width; c.width=400; c.height=img.height*scale; const ctx=c.getContext('2d'); ctx.drawImage(img,0,0,c.width,c.height); const data=c.toDataURL('image/jpeg',0.7); 
+            if(type==='profile') appData.profile.image=data; if(type==='bg') appData.profile.background=data; if(type==='product'){ tempImg=data; document.getElementById('prod-img-preview').style.backgroundImage=`url('${data}')`; document.getElementById('prod-img-preview').innerHTML=''; }
+            if(type!=='product') pushToCloud(); }}; reader.readAsDataURL(file);
+        }
+        function openModal(id){document.getElementById(id).classList.remove('hidden')} function closeModal(id){document.getElementById(id).classList.add('hidden')}
+        function logoutAdmin(){document.getElementById('admin-panel').classList.add('hidden'); renderAll()}
+        function toggleVisibility(id,el){const i=document.getElementById(id); if(i.type==="password"){i.type="text";el.classList.replace('fa-eye','fa-eye-slash')}else{i.type="password";el.classList.replace('fa-eye-slash','fa-eye')}}
+        function initSortable(){new Sortable(document.getElementById('admin-product-list'),{handle:'.drag-handle',animation:150,onEnd:()=>{const ids=Array.from(document.getElementById('admin-product-list').children).map(x=>parseInt(x.dataset.id)); const n=[]; ids.forEach(id=>{const i=appData.products.find(p=>p.id===id); if(i)n.push(i)}); appData.products=n; pushToCloud()}})}
+        
+        // Security & Recovery
+        function saveSecurity(){
+            appData.password=document.getElementById('edit-admin-pass').value; const qs=[],as=[]; for(let i=0;i<4;i++){ qs.push(document.getElementById(`set-q-${i}`).value); as.push(document.getElementById(`set-a-${i}`).value); }
+            appData.security={questions:qs,answers:as}; pushToCloud(); alert("Tersimpan!");
+        }
+        function openForgotPass(){
+            closeModal('modal-login'); openModal('modal-forgot'); const c=document.getElementById('recovery-questions'); c.innerHTML='';
+            appData.security.questions.forEach((q,i)=>c.innerHTML+=`<div><label class="text-xs font-bold text-gray-500 mb-1 block">${q}</label><input type="password" id="ans-${i}" oninput="checkRec()" class="w-full p-3 border rounded-xl text-sm" placeholder="Jawaban"></div>`);
+        }
+        function checkRec(){ let c=0; appData.security.answers.forEach((a,i)=>{ if(document.getElementById(`ans-${i}`).value===a)c++; }); if(c===4)document.getElementById('reset-section').classList.remove('hidden'); else document.getElementById('reset-section').classList.add('hidden'); }
+        function saveNewPassword(){ const p=document.getElementById('new-password-input').value; if(p){appData.password=p; pushToCloud(); alert("Berhasil!"); closeModal('modal-forgot');} }
+        
+        // Init Sec Render
+        setInterval(()=>{ if(!document.getElementById('admin-panel').classList.contains('hidden')){ 
+            const sc=document.getElementById('admin-security-questions'); if(sc.innerHTML==='') appData.security.questions.forEach((q,i)=>sc.innerHTML+=`<div class="mb-2"><input value="${q}" id="set-q-${i}" class="w-full p-2 border rounded mb-1 text-xs font-bold"><input value="${appData.security.answers[i]}" id="set-a-${i}" class="w-full p-2 border rounded text-xs" type="password"></div>`);
+        }}, 1000);
+    </script>
+</body>
+</html>
